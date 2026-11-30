@@ -1721,6 +1721,9 @@ class ReportEnterController extends Controller
         // $current_date = date('Y-m-d');//comentado 2024-11-06
         $current_date_inicio = $fecha_inicio;
         $current_date_fin = $fecha_fin;
+        // Locations desde la tabla de mapeo (antes lista fija: las tiendas nuevas salían en 0)
+        $locationsCsv = DB::connection('pgsql')->table('location_id_tienda')
+            ->pluck('location')->unique()->implode(', ');
         // Datos de la solicitud
         $json_data = [
             'query' => '
@@ -1728,7 +1731,7 @@ class ReportEnterController extends Controller
                 getData(
                     companies: []
                     brands: []
-                    locations: [1566, 1569, 1570, 1571, 1572, 1573, 1575, 1577, 1578, 1579, 1580, 1581, 1586, 1587, 1588, 1617, 1618, 1619, 1620, 1630, 1631, 1632, 1633, 1634, 1635, 1636, 1637, 1638, 1639, 1640, 1643, 1644, 1645, 1646, 1647, 1648, 1651, 1652, 1653, 1655, 1657, 1658, 1661, 1662, 1663, 1665, 1666, 1672, 1674, 1678, 1696, 1697, 1699, 1709]
+                    locations: [' . $locationsCsv . ']
                     zones: []
                     start_date:  "' . $current_date_inicio . '"
                     end_date:  "' . $current_date_fin . '"
