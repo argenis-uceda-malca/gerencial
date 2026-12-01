@@ -66,11 +66,13 @@ class MonitorearBizlinks extends Command
             ->where('estado', 'CAPTURADO')
             ->whereNotNull('serie_numero_bizlinks')
             ->where(function ($q) {
-                // Solo estados no finales: NULL (pendiente) y L/E (en proceso/error transitorio).
-                // 'A' y 'P' = aceptados; 'R' = rechazado definitivo — no re-sincronizar.
-                // 'A' y 'P' = aceptados; 'R' = rechazado — estados finales, no re-sincronizar.
+                // Estados no finales: re-sincronizar hasta obtener A (aceptado) o R (rechazado).
+                // P = pendiente de respuesta SUNAT (no es estado final).
+                // L = en Resumen Diario (pendiente de procesamiento nocturno).
+                // E = error transitorio en Bizlinks.
+                // NULL = recién capturado, sin estado aún.
                 $q->whereNull('estado_bizlinks')
-                  ->orWhereIn('estado_bizlinks', ['L', 'E']);
+                  ->orWhereIn('estado_bizlinks', ['L', 'E', 'P']);
             })
             ->where(function ($q) {
                 // No re-sincronizar si ya se revisó hace menos de 5 minutos.
@@ -116,14 +118,21 @@ class MonitorearBizlinks extends Command
                     $errorLog = $errorLogs->get($serie);
 
                     if ($response) {
-                        // Bizlinks no siempre popula bl_estadoRegistro.
-                        // Detectar aceptación también por PDF/CDR o por bl_mensaje con codigo=0.
-                        $tieneArchivo    = ! empty($response->bl_url_pdf) || ! empty($response->bl_url_cdr);
-                        $mensajeJson     = json_decode($response->bl_mensaje ?? '', true);
-                        $aceptadoPorMsg  = isset($mensajeJson['codigo']) && $mensajeJson['codigo'] === '0';
-                        $estado  = $response->bl_estadoRegistro ?: (($tieneArchivo || $aceptadoPorMsg) ? 'P' : 'L');
+                        // Bizlinks para boletas en Resumen Diario deja bl_estadoRegistro='P' en
+                        // SPE_EINVOICE_RESPONSE aunque SUNAT ya las aceptó. La confirmación real
+                        // está en bl_mensajeSunat (codigo=0) o bl_mensaje (codigo=0).
+                        $tieneArchivo       = ! empty($response->bl_url_pdf) || ! empty($response->bl_url_cdr);
+                        $mensajeSunatJson   = json_decode($response->bl_mensajeSunat ?? '', true);
+                        $mensajeJson        = json_decode($response->bl_mensaje ?? '', true);
+                        $aceptadoPorSunat   = isset($mensajeSunatJson['codigo']) && $mensajeSunatJson['codigo'] === '0';
+                        $aceptadoPorMsg     = isset($mensajeJson['codigo'])      && $mensajeJson['codigo']      === '0';
+                        if ($aceptadoPorSunat || $aceptadoPorMsg || $tieneArchivo) {
+                            $estado = 'A';
+                        } else {
+                            $estado = $response->bl_estadoRegistro ?: 'L';
+                        }
                         $mensaje = $response->bl_mensajeSunat ?: $response->bl_mensaje ?: null;
-                        if ($errorLog && ! in_array($estado, ['A', 'P'])) {
+                        if ($errorLog && ! in_array($estado, ['A'])) {
                             $mensaje = $mensaje ?: "Error {$errorLog->CODIGOERROR}: {$errorLog->DESCRIPCIONERROR}";
                         }
                         $codigo = null;
