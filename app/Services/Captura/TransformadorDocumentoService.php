@@ -47,18 +47,10 @@ class TransformadorDocumentoService
             $prefijo = $codigoSunat === '01' ? 'F' : 'B';
         }
 
-        // NC/ND: SUNAT limita el serie a 2 dígitos (FC01..FC99) porque el prefijo ya ocupa 2 letras.
-        // TIENDA: una sola secuencia NC por tienda → usa numero_serie_nc (ej. 1 → BC01).
-        // CENTRAL: captura NC de muchas sucursales con distintos NUMERO_SERIE → los últimos
-        // 2 dígitos del NUMERO_SERIE Soluflex garantizan unicidad (420→20, 423→23, etc.).
-        if ($esNcNd) {
-            $serieParaArmar = $tienda->tipo_fuente === 'CENTRAL'
-                ? ($venta->NUMERO_SERIE % 100)
-                : ($tienda->numero_serie_nc ?? 1);
-        } else {
-            $serieParaArmar = $venta->NUMERO_SERIE;
-        }
-        $serieNumero = $this->armarSerieNumero($prefijo, $serieParaArmar, $venta->NUMERO_DOCUMENTO, $esNcNd);
+        // NC/ND: el OSE registró en SUNAT con el mismo formato de serie que boletas/facturas
+        // (ej. F001-02771198 para NC de factura serie 1, B258-00009311 para NC de boleta serie 258).
+        // Usar NUMERO_SERIE directamente, igual que para boletas y facturas.
+        $serieNumero = $this->armarSerieNumero($prefijo, $venta->NUMERO_SERIE, $venta->NUMERO_DOCUMENTO);
 
         $detalleTransformado = $detalle->map(function ($item) use ($conexion, $tipoDocumento, $serieNumero, $emisor, $esNcNd, $pfx) {
             $cantidad   = (float) $item->CANTIDAD;
@@ -284,23 +276,19 @@ class TransformadorDocumentoService
     }
 
     /**
-     * FAC/BOL: F001-00000001 o B001-00000001 (prefijo 1 char + 3 dígitos + - + 8 dígitos = 13 chars).
-     * NC/ND:   FC01-00000001 (prefijo 2 chars + 2 dígitos + - + 8 dígitos = 13 chars).
-     * Para NC/ND el serie recibido debe ser 1-99 (viene de fe_tiendas.numero_serie_nc).
+     * Arma el serieNumero en formato SUNAT: prefijo 1 char + 3 dígitos + - + 8 dígitos = 13 chars.
+     * Válido para boletas (B), facturas (F), NC de boleta (B) y NC de factura (F).
+     * Ejemplo: F001-00008611, B258-00009311, B420-00000023.
      */
-    private function armarSerieNumero(string $prefijo, $numeroSerie, $numeroDocumento, bool $esNcNd = false): string
+    private function armarSerieNumero(string $prefijo, $numeroSerie, $numeroDocumento): string
     {
-        if ($esNcNd) {
-            return sprintf('%s%02d-%08d', $prefijo, (int) $numeroSerie, (int) $numeroDocumento);
-        }
-
         return sprintf('%s%03d-%08d', $prefijo, (int) $numeroSerie, (int) $numeroDocumento);
     }
 
     /**
      * Recupera los campos de referencia de una NC/ND desde CABECERA_DOCUMENTO y,
      * via IDTRANSACCION_ORIGEN, del documento original para armar el prefijo de serie
-     * (FC=NC de Factura, BC=NC de Boleta, FD=ND de Factura, BD=ND de Boleta).
+     * (F=NC/ND de Factura, B=NC/ND de Boleta — mismo formato que el doc original).
      */
     private function obtenerDatosReferenciaNcNd(
         ConnectionInterface $conexion,
@@ -364,8 +352,7 @@ class TransformadorDocumentoService
                 $serieNumeroOriginal  = $this->armarSerieNumero(
                     $prefijoOriginal,
                     $original->NUMERO_SERIE,
-                    $original->NUMERO_DOCUMENTO,
-                    false
+                    $original->NUMERO_DOCUMENTO
                 );
             }
         }
@@ -375,17 +362,17 @@ class TransformadorDocumentoService
             $serieNumeroOriginal = $nc->DOCUMENTO_REFERENCIA ?? '';
         }
 
-        // Prefijo NC/ND: primera letra = del doc original (F=Factura, B=Boleta);
-        //                segunda letra = C (NC, tipo 07) o D (ND, tipo 08)
-        $primeraLetra = $tipoDocOriginalSunat === '01' ? 'F' : 'B';
-        $segundaLetra = $codigoSunatNcNd === '07' ? 'C' : 'D';
+        // Prefijo NC/ND: misma letra que el doc original (F=Factura, B=Boleta).
+        // SUNAT registra la NC con la misma serie que el documento referenciado
+        // (ej. NC de F001 → serie F001, NC de B258 → serie B258).
+        $prefijoNc = $tipoDocOriginalSunat === '01' ? 'F' : 'B';
 
         return [
             'codigoMotivo'          => $codigoMotivo,
             'motivoTexto'           => $motivoTexto,
             'tipoDocOriginalSunat'  => $tipoDocOriginalSunat,
             'serieNumeroOriginal'   => $serieNumeroOriginal,
-            'prefijoNc'             => $primeraLetra . $segundaLetra,
+            'prefijoNc'             => $prefijoNc,
         ];
     }
 
