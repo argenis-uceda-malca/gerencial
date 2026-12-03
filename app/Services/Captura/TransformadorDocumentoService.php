@@ -48,10 +48,16 @@ class TransformadorDocumentoService
         }
 
         // NC/ND: SUNAT limita el serie a 2 dígitos (FC01..FC99) porque el prefijo ya ocupa 2 letras.
-        // Se usa numero_serie_nc de fe_tiendas en lugar del NUMERO_SERIE interno del Soluflex.
-        $serieParaArmar = $esNcNd
-            ? ($tienda->numero_serie_nc ?? 1)
-            : $venta->NUMERO_SERIE;
+        // TIENDA: una sola secuencia NC por tienda → usa numero_serie_nc (ej. 1 → BC01).
+        // CENTRAL: captura NC de muchas sucursales con distintos NUMERO_SERIE → los últimos
+        // 2 dígitos del NUMERO_SERIE Soluflex garantizan unicidad (420→20, 423→23, etc.).
+        if ($esNcNd) {
+            $serieParaArmar = $tienda->tipo_fuente === 'CENTRAL'
+                ? ($venta->NUMERO_SERIE % 100)
+                : ($tienda->numero_serie_nc ?? 1);
+        } else {
+            $serieParaArmar = $venta->NUMERO_SERIE;
+        }
         $serieNumero = $this->armarSerieNumero($prefijo, $serieParaArmar, $venta->NUMERO_DOCUMENTO, $esNcNd);
 
         $detalleTransformado = $detalle->map(function ($item) use ($conexion, $tipoDocumento, $serieNumero, $emisor, $esNcNd, $pfx) {
