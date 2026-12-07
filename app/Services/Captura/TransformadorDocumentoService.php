@@ -271,7 +271,10 @@ class TransformadorDocumentoService
             'detalle'   => $detalleTransformado,
             'headerAdd' => $headerAdd,
             // Metadatos internos (no van a Bizlinks). Usados solo por el validador.
-            '_meta'     => ['subtotalCabecera' => $subCab],
+            '_meta'     => [
+                'subtotalCabecera' => $subCab,
+                'porcDescuento'    => abs((float) ($venta->PORC_DESCUENTO ?? 0)),
+            ],
         ];
     }
 

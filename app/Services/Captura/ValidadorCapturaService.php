@@ -40,33 +40,39 @@ class ValidadorCapturaService
             $mensajes['CLIENTE_SIN_DOCUMENTO'] = 'El comprobante no tiene documento de identidad del cliente.';
         }
 
-        $sumaDetalle   = array_sum(array_column($documento['detalle'], 'importeTotalItem'));
-        $totalCabecera = (float) $documento['cabecera']['totalVenta'];
-        $diferencia    = round(abs($sumaDetalle - $totalCabecera), 4);
-        if ($diferencia > self::TOLERANCIA_REDONDEO) {
-            $errores[] = 'TOTALES_INCONSISTENTES';
-            $mensajes['TOTALES_INCONSISTENTES'] = sprintf(
-                'Suma líneas=%.2f, cabecera=%.2f, diferencia=%.4f (tolerancia=%.2f)',
-                $sumaDetalle, $totalCabecera, $diferencia, self::TOLERANCIA_REDONDEO
-            );
-        }
-
-        // Detecta discrepancia entre la suma de subtotales de línea y
-        // IMPORTE_SUBTOTAL de CABECERA_DOCUMENTO. Si difieren, SUNAT rechaza
-        // con error 3277 ("sumatoria total valor venta gravadas de línea no
-        // corresponde al total"). El documento debe corregirse en Soluflex
-        // antes de enviarse.
-        $subtotalCabecera = (float) ($documento['_meta']['subtotalCabecera'] ?? 0);
-        if ($subtotalCabecera > 0) {
-            $sumaSubtotales  = round(array_sum(array_column($documento['detalle'], 'importeTotalSinImpuesto')), 2);
-            $difSubtotal     = round(abs($sumaSubtotales - $subtotalCabecera), 4);
-            if ($difSubtotal > self::TOLERANCIA_REDONDEO) {
-                $errores[] = 'SUBTOTAL_INCONSISTENTE';
-                $mensajes['SUBTOTAL_INCONSISTENTE'] = sprintf(
-                    'Suma subtotales líneas=%.2f, IMPORTE_SUBTOTAL cabecera=%.2f, diferencia=%.4f. ' .
-                    'Corregir CABECERA_DOCUMENTO.IMPORTE_SUBTOTAL en Soluflex (error SUNAT 3277).',
-                    $sumaSubtotales, $subtotalCabecera, $difSubtotal
+        // Cuando hay descuento global (PORC_DESCUENTO > 0), CABECERA refleja el total
+        // con descuento aplicado mientras DETALLE tiene precios sin descuento. La diferencia
+        // es intencional y no indica un error de datos, así que se omiten ambas validaciones.
+        $porcDescuento = (float) ($documento['_meta']['porcDescuento'] ?? 0);
+        if ($porcDescuento <= 0) {
+            $sumaDetalle   = array_sum(array_column($documento['detalle'], 'importeTotalItem'));
+            $totalCabecera = (float) $documento['cabecera']['totalVenta'];
+            $diferencia    = round(abs($sumaDetalle - $totalCabecera), 4);
+            if ($diferencia > self::TOLERANCIA_REDONDEO) {
+                $errores[] = 'TOTALES_INCONSISTENTES';
+                $mensajes['TOTALES_INCONSISTENTES'] = sprintf(
+                    'Suma líneas=%.2f, cabecera=%.2f, diferencia=%.4f (tolerancia=%.2f)',
+                    $sumaDetalle, $totalCabecera, $diferencia, self::TOLERANCIA_REDONDEO
                 );
+            }
+
+            // Detecta discrepancia entre la suma de subtotales de línea y
+            // IMPORTE_SUBTOTAL de CABECERA_DOCUMENTO. Si difieren, SUNAT rechaza
+            // con error 3277 ("sumatoria total valor venta gravadas de línea no
+            // corresponde al total"). El documento debe corregirse en Soluflex
+            // antes de enviarse.
+            $subtotalCabecera = (float) ($documento['_meta']['subtotalCabecera'] ?? 0);
+            if ($subtotalCabecera > 0) {
+                $sumaSubtotales  = round(array_sum(array_column($documento['detalle'], 'importeTotalSinImpuesto')), 2);
+                $difSubtotal     = round(abs($sumaSubtotales - $subtotalCabecera), 4);
+                if ($difSubtotal > self::TOLERANCIA_REDONDEO) {
+                    $errores[] = 'SUBTOTAL_INCONSISTENTE';
+                    $mensajes['SUBTOTAL_INCONSISTENTE'] = sprintf(
+                        'Suma subtotales líneas=%.2f, IMPORTE_SUBTOTAL cabecera=%.2f, diferencia=%.4f. ' .
+                        'Corregir CABECERA_DOCUMENTO.IMPORTE_SUBTOTAL en Soluflex (error SUNAT 3277).',
+                        $sumaSubtotales, $subtotalCabecera, $difSubtotal
+                    );
+                }
             }
         }
 
