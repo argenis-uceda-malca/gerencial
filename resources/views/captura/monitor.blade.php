@@ -1911,8 +1911,7 @@ code.mn { font-size:.76rem;background:rgba(105,108,255,.07);padding:1px 5px;bord
       } else { btnCdr.classList.add('d-none'); }
 
       document.getElementById('cpe-content').style.display = '';
-    }).catch((err) => {
-      console.error('[verDocumento] catch:', err);
+    }).catch(() => {
       document.getElementById('cpe-loading').style.display = 'none';
       const errEl = document.getElementById('cpe-error');
       errEl.textContent = 'Error de comunicación con el servidor.';
