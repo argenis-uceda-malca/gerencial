@@ -16,6 +16,11 @@ class CapturaMonitorController extends Controller
 {
     public function index()
     {
+        $permisos = session('permisos', []);
+        if (!in_array('acceso_administrador', $permisos) && !in_array('acceso_captura_fe', $permisos)) {
+            abort(403);
+        }
+
         // Cards: todas las tiendas, activas primero luego inactivas, ordenado por código
         $tiendas = FeTienda::orderByRaw("CASE WHEN estado='ACTIVA' THEN 0 ELSE 1 END")
             ->orderBy('codigo_tienda')

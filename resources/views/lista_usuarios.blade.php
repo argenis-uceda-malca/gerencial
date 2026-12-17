@@ -69,7 +69,7 @@
                             <th rowspan="3" class="text-center" style="background: #aaaaaa2a">Email</th>
                             <th rowspan="3" class="text-center" style="background: #aaaaaa2a">Activo</th>
                             <th rowspan="2" colspan="2" class="text-center" style="background: #3ca2bb33">Ultimo Ingreso</th>
-                            <th class="text-center" style="background: #23916933" colspan="9">Permisos</th>
+                            <th class="text-center" style="background: #23916933" colspan="10">Permisos</th>
                             <th rowspan="3" class="text-center" style="background: #3ca2bb31">Marcas</th>
                         </tr>
                         <tr>
@@ -81,6 +81,7 @@
                             <th class="text-center" style="background: #e77f4f2a" rowspan="2">Cargar TXD</th>
                             <th class="text-center" style="background: #e77f4f2a" colspan="2">Reporte TxD</th>
                             <th class="text-center" style="background: #e77f4f2a" rowspan="2">Gestion Clientes RFM</th>
+                            <th class="text-center" style="background: #e77f4f2a" rowspan="2">Motor Captura FE</th>
                         </tr>
                         <tr>
                             <th class="text-center" style="background: #3ca2bb3a">Hora</th>
@@ -222,6 +223,20 @@
                                                 <input class="form-check-input permiso-checkbox" type="checkbox"
                                                     data-usuario-id="{{ $item->id }}" data-permisoid="140"
                                                     {{ $item->Auth_permission->contains(140) ? 'checked' : '' }} />
+                                                    <input type="hidden" name="idusuario" value="{{ $item->id }}">
+                                            </form>
+                                        </div>
+                                    </div>
+                                </td>
+                                {{-- Motor Captura FE (ID 172) --}}
+                                <td>
+                                    <div class="text-center">
+                                        <div class="form-switch">
+                                            <form action="{{ route('admin.cambiar') }}" method="POST">
+                                                @csrf
+                                                <input class="form-check-input permiso-checkbox" type="checkbox"
+                                                    data-usuario-id="{{ $item->id }}" data-permisoid="172"
+                                                    {{ $item->Auth_permission->contains(172) ? 'checked' : '' }} />
                                                     <input type="hidden" name="idusuario" value="{{ $item->id }}">
                                             </form>
                                         </div>

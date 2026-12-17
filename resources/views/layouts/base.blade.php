@@ -715,21 +715,24 @@
             </a>
           </li>
 @endif -->
-@if (in_array('acceso_administrador', session('permisos', [])))
+@if (in_array('acceso_administrador', session('permisos', [])) || in_array('acceso_captura_fe', session('permisos', [])))
 <!-- Misc -->
             <li class="menu-header small text-uppercase"><span class="menu-header-text">administracion</span></li>
+            @if (in_array('acceso_administrador', session('permisos', [])))
             <li class="menu-item{{ request()->routeIs('monitor.ventas') ? ' active' : '' }}">
               <a href="{{ route('monitor.ventas') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-pulse"></i>
                 <div>Monitor de Ventas</div>
               </a>
             </li>
+            @endif
             <li class="menu-item{{ request()->routeIs('captura.monitor') ? ' active' : '' }}">
               <a href="{{ route('captura.monitor') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-receipt"></i>
                 <div>Motor Captura FE</div>
               </a>
             </li>
+            @if (in_array('acceso_administrador', session('permisos', [])))
             <li class="menu-item">
               <a
                 href="javascript:void(0);" class="menu-link menu-toggle"
@@ -757,6 +760,7 @@
                 </li>
               </ul>
             </li>
+            @endif
 @endif
           </ul>
         </aside>
