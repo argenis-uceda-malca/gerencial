@@ -43,6 +43,10 @@
 .sku-seg{width:auto}.sku-seg button{padding:5px 12px;white-space:nowrap}
 #grid-sku{height:calc(100vh - 250px);min-height:380px;width:100%}
 #grid-det{height:calc(100vh - 220px);min-height:380px;width:100%}
+
+.pv-head-bar{display:flex;align-items:center;background:linear-gradient(135deg,var(--sb-primary-soft),var(--sb-surface-alt))}
+.pv-head-bar .pv-panel-toggle{flex:1;min-width:0;width:auto}
+.pv-head-bar #btn-reset{margin:0 12px 0 0;flex:0 0 auto;white-space:nowrap}
 /* ══ Panel flotante (desde la derecha): Detalle por sucursal ══ */
 .sg-layout{display:block}
 .sg-main{min-width:0}
@@ -196,12 +200,15 @@
         </div>
         <div class="card-body p-3">
           <div class="pv-panel mb-3">
+            <div class="pv-head-bar">
             <button type="button" class="pv-panel-toggle" id="pv-panel-toggle">
               <i class="bx bx-slider-alt"></i>
               <span>Configurar tabla</span>
               <span id="pv-panel-summary" class="pv-panel-summary"></span>
               <i class="bx bx-chevron-down pv-panel-chevron"></i>
             </button>
+            <button type="button" id="btn-reset" title="Restablecer la configuración"><i class="bx bx-reset"></i> Restablecer</button>
+          </div>
             <div class="pivot-config" id="pivot-config">
               <div class="pool-col">
                 <div class="pv-box pool-dims"><div class="pv-head"><i class="bx bx-purchase-tag-alt"></i> Campos</div><div class="zone-body" id="pool-dims"></div></div>
@@ -212,9 +219,6 @@
                 <div class="pv-box zone-cols"><div class="pv-head">▶ Columnas</div><div class="zone-body" id="zone-cols"></div></div>
                 <div class="pv-box zone-values"><div class="pv-head">Σ Valores</div><div class="zone-body" id="zone-values"></div></div>
               </div>
-            </div>
-            <div class="pivot-config-footer" style="display:flex;justify-content:flex-end;padding:8px 14px 14px;background:var(--sb-surface-warm);border-top:1px solid var(--sb-border)">
-              <button id="btn-reset"><i class="bx bx-reset"></i> Restablecer</button>
             </div>
           </div>
           <div id="grid-pivot" class="ag-theme-quartz"></div>

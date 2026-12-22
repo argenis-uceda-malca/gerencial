@@ -296,6 +296,7 @@ class DashboardSeguimientoController extends Controller
     {
         $q = $db->table('automatizacion_pla_ventas_diarias as p')
             ->join('automatizacion_dm_sucursales_activas as s', 's.idsucursal', '=', 'p.idsucursal')
+            ->where('s.activa', true) // igual que el SP del reporte: ECOMMERCE OFF (activa=false) queda fuera
             ->whereBetween('p.fecha_documento', [$ini, $fin]);
         if ($f['tienda'] !== '')    $q->where('s.sucursal', $f['tienda']);
         if ($f['marca'] !== '')     $q->where('p.marca', $f['marca']);
@@ -357,6 +358,7 @@ class DashboardSeguimientoController extends Controller
             $col = $nivel === 'sku' ? 't.codigo_hijo' : 't.codigo_padre';
             $qs = $db->table('automatizacion_stock_semanal as t')
                 ->join('automatizacion_dm_sucursales_activas as s', 's.idsucursal', '=', 't.idsucursal')
+                ->where('s.activa', true)
                 ->where('t.fecha', $fStock)
                 ->whereIn($col, $claves);
             if ($f['tienda'] !== '') $qs->where('s.sucursal', $f['tienda']);
@@ -414,6 +416,7 @@ class DashboardSeguimientoController extends Controller
         if ($request->input('opc')) {
             $o = $db->table('automatizacion_pla_ventas_diarias as p')
                 ->join('automatizacion_dm_sucursales_activas as s', 's.idsucursal', '=', 'p.idsucursal')
+                ->where('s.activa', true)
                 ->whereBetween('p.fecha_documento', [$ini, $fin]);
             $resp['opciones'] = [
                 'tiendas'    => (clone $o)->distinct()->orderBy('s.sucursal')->pluck('s.sucursal')->all(),
