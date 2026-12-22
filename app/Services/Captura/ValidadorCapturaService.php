@@ -18,6 +18,13 @@ class ValidadorCapturaService
     const TOLERANCIA_REDONDEO = 0.02;
 
     /**
+     * IMPORTE_SUBTOTAL de Soluflex no se envía a Bizlinks: el transformador
+     * recalcula el subtotal desde las líneas, así que solo se detienen
+     * diferencias grandes que indiquen datos corruptos.
+     */
+    const TOLERANCIA_SUBTOTAL = 1.00;
+
+    /**
      * @return array{errores: string[], mensajes: array<string,string>}
      *   errores  → lista de códigos encontrados
      *   mensajes → detalle legible por código, para el historial de errores
@@ -56,21 +63,16 @@ class ValidadorCapturaService
                 );
             }
 
-            // Detecta discrepancia entre la suma de subtotales de línea y
-            // IMPORTE_SUBTOTAL de CABECERA_DOCUMENTO. Si difieren, SUNAT rechaza
-            // con error 3277 ("sumatoria total valor venta gravadas de línea no
-            // corresponde al total"). El documento debe corregirse en Soluflex
-            // antes de enviarse.
             $subtotalCabecera = (float) ($documento['_meta']['subtotalCabecera'] ?? 0);
             if ($subtotalCabecera > 0) {
                 $sumaSubtotales  = round(array_sum(array_column($documento['detalle'], 'importeTotalSinImpuesto')), 2);
                 $difSubtotal     = round(abs($sumaSubtotales - $subtotalCabecera), 4);
-                if ($difSubtotal > self::TOLERANCIA_REDONDEO) {
+                if ($difSubtotal > self::TOLERANCIA_SUBTOTAL) {
                     $errores[] = 'SUBTOTAL_INCONSISTENTE';
                     $mensajes['SUBTOTAL_INCONSISTENTE'] = sprintf(
-                        'Suma subtotales líneas=%.2f, IMPORTE_SUBTOTAL cabecera=%.2f, diferencia=%.4f. ' .
-                        'Corregir CABECERA_DOCUMENTO.IMPORTE_SUBTOTAL en Soluflex (error SUNAT 3277).',
-                        $sumaSubtotales, $subtotalCabecera, $difSubtotal
+                        'Suma subtotales líneas=%.2f, IMPORTE_SUBTOTAL cabecera=%.2f, diferencia=%.4f (tolerancia=%.2f). ' .
+                        'Revisar CABECERA_DOCUMENTO.IMPORTE_SUBTOTAL en Soluflex.',
+                        $sumaSubtotales, $subtotalCabecera, $difSubtotal, self::TOLERANCIA_SUBTOTAL
                     );
                 }
             }
