@@ -62,6 +62,8 @@ class DashboardSeguimientoController extends Controller
                 'data'       => route($p . '.data'),
                 'export'     => route($p . '.export'),
                 'sucursales' => route($p . '.sucursales'),
+                'sku'        => route($p . '.sku'),
+                'sku_export' => route($p . '.sku.export'),
             ],
         ]);
     }
@@ -271,6 +273,199 @@ class DashboardSeguimientoController extends Controller
             $cierres['m' . $c->format('Y-m')] = $f;
         }
         return array_values(array_unique($cierres));
+    }
+
+    /* ─────────────────────────────────────────────────────────
+       DETALLE POR SKU (modelo = codigo_padre, o SKU = codigo_hijo)
+       Fuente: automatizacion_pla_ventas_diarias (única con codigo_hijo) limitada a las
+       sucursales activas. Puede diferir ~0.1% de la pestaña Tabla Dinámica (que sale
+       del reporte) y, a diferencia de ella, incluye los suministros sin modelo.
+    ───────────────────────────────────────────────────────── */
+    private function filtrosSku(Request $request): array
+    {
+        return [
+            'tienda'    => trim((string) $request->input('tienda')),
+            'marca'     => trim((string) $request->input('marca')),
+            'categoria' => trim((string) $request->input('categoria')),
+            'q'         => trim((string) $request->input('q')),
+        ];
+    }
+
+    /** Consulta base de ventas por SKU con los filtros aplicados. */
+    private function baseSku($db, string $ini, string $fin, array $f)
+    {
+        $q = $db->table('automatizacion_pla_ventas_diarias as p')
+            ->join('automatizacion_dm_sucursales_activas as s', 's.idsucursal', '=', 'p.idsucursal')
+            ->whereBetween('p.fecha_documento', [$ini, $fin]);
+        if ($f['tienda'] !== '')    $q->where('s.sucursal', $f['tienda']);
+        if ($f['marca'] !== '')     $q->where('p.marca', $f['marca']);
+        if ($f['categoria'] !== '') $q->where('p.categoria', $f['categoria']);
+        if ($f['q'] !== '') {
+            $like = '%' . str_replace(['%', '_'], ['\%', '\_'], $f['q']) . '%';
+            $q->where(function ($w) use ($like) {
+                $w->where('p.codigo_hijo', 'ilike', $like)
+                  ->orWhere('p.codigo_padre', 'ilike', $like)
+                  ->orWhere('p.descripcion_hijo', 'ilike', $like)
+                  ->orWhere('p.descripcion_padre', 'ilike', $like);
+            });
+        }
+        return $q;
+    }
+
+    public function sku(Request $request)
+    {
+        list($ini, $fin) = $this->rango($request, self::MAX_DIAS_PANTALLA);
+        $nivel = $request->input('nivel') === 'sku' ? 'sku' : 'modelo';
+        $f = $this->filtrosSku($request);
+        $db = DB::connection('pgsql');
+        $igv = self::IGV;
+        $limite = 3000;
+
+        // Ventas agregadas en el rango
+        if ($nivel === 'sku') {
+            $grp  = ['p.codigo_hijo', 'p.descripcion_hijo', 'p.codigo_padre', 'p.descripcion_padre', 'p.marca', 'p.categoria'];
+            $sel  = 'p.codigo_hijo AS cod, p.descripcion_hijo AS descr, p.codigo_padre AS modelo, p.descripcion_padre AS modelo_descr, p.marca, p.categoria';
+        } else {
+            $grp  = ['p.codigo_padre', 'p.descripcion_padre', 'p.marca', 'p.categoria'];
+            $sel  = 'p.codigo_padre AS cod, p.descripcion_padre AS descr, p.marca, p.categoria';
+        }
+        $ventas = $this->baseSku($db, $ini, $fin, $f)
+            ->selectRaw($sel . ",
+                SUM(p.importe_subtotal) AS vta,
+                SUM(p.unidades) AS unds,
+                SUM(p.costo_venta_neta) AS costo,
+                SUM(p.importe_descuento_con_igv) AS dscto,
+                SUM(CASE WHEN p.tipo_doc LIKE 'NC%' THEN -p.importe_subtotal ELSE 0 END) AS devol,
+                COUNT(DISTINCT p.idsucursal) AS tiendas")
+            ->groupBy($grp)
+            ->orderByRaw('SUM(p.importe_subtotal) DESC NULLS LAST')
+            ->get();
+
+        $total = $ventas->count();
+        $tot = ['vta' => 0.0, 'unds' => 0.0, 'costo' => 0.0];
+        foreach ($ventas as $r) {
+            $tot['vta'] += (float) $r->vta; $tot['unds'] += (float) $r->unds; $tot['costo'] += (float) $r->costo;
+        }
+        $ventas = $ventas->slice(0, $limite)->values();
+
+        // Stock al cierre del rango (último día cargado <= fin), solo sucursales activas y filtros
+        $fStock = $db->table('automatizacion_stock_semanal')->where('fecha', '<=', $fin)->max('fecha');
+        $stock = [];
+        $tallas = [];
+        if ($fStock && $ventas->count()) {
+            $claves = $ventas->pluck('cod')->filter()->unique()->values()->all();
+            $col = $nivel === 'sku' ? 't.codigo_hijo' : 't.codigo_padre';
+            $qs = $db->table('automatizacion_stock_semanal as t')
+                ->join('automatizacion_dm_sucursales_activas as s', 's.idsucursal', '=', 't.idsucursal')
+                ->where('t.fecha', $fStock)
+                ->whereIn($col, $claves);
+            if ($f['tienda'] !== '') $qs->where('s.sucursal', $f['tienda']);
+            foreach ($qs->groupBy($col)->selectRaw($col . ' AS cod, SUM(t.stock) AS u, SUM(t.costo_mn) AS c')->cursor() as $r) {
+                $stock[$r->cod] = [(float) $r->u, (float) $r->c];
+            }
+            if ($nivel === 'sku') {
+                foreach ($db->table('automatizacion_stock_semanal')->where('fecha', $fStock)
+                    ->whereIn('codigo_hijo', $claves)->groupBy('codigo_hijo', 'talla', 'color')
+                    ->selectRaw('codigo_hijo AS cod, talla, color')->cursor() as $r) {
+                    if (!isset($tallas[$r->cod])) $tallas[$r->cod] = [$r->talla, $r->color];
+                }
+            }
+        }
+
+        $rows = [];
+        foreach ($ventas as $r) {
+            $vta = (float) $r->vta; $unds = (float) $r->unds; $costo = (float) $r->costo;
+            $st = isset($stock[$r->cod]) ? $stock[$r->cod] : null;
+            $row = [
+                'cod'        => $r->cod !== null ? $r->cod : 'SIN CÓDIGO',
+                'descr'      => $r->descr,
+                'marca'      => $r->marca,
+                'categoria'  => $r->categoria,
+                'venta'      => round($vta, 2),
+                'devol'      => round((float) $r->devol, 2),
+                'unds'       => round($unds, 0),
+                'costo'      => round($costo, 2),
+                'margen'     => round($vta - $costo, 2),
+                'margen_pct' => $vta > 0 ? round(($vta - $costo) / $vta * 100, 1) : null,
+                'dscto'      => $r->dscto === null ? null : round((float) $r->dscto / $igv, 2),
+                'pprom'      => $unds > 0 ? round($vta / $unds, 2) : null,
+                'tiendas'    => (int) $r->tiendas,
+                'stock'      => $st ? round($st[0], 0) : null,
+                'stock_costo'=> $st ? round($st[1], 2) : null,
+                // % vendido = unidades vendidas / (vendidas + stock actual)
+                'pct_vendido'=> ($st && ($unds + $st[0]) > 0) ? round($unds / ($unds + $st[0]) * 100, 1) : null,
+            ];
+            if ($nivel === 'sku') {
+                $row['modelo'] = $r->modelo;
+                $row['talla']  = isset($tallas[$r->cod]) ? $tallas[$r->cod][0] : null;
+                $row['color']  = isset($tallas[$r->cod]) ? $tallas[$r->cod][1] : null;
+            }
+            $rows[] = $row;
+        }
+
+        $resp = [
+            'ini' => $ini, 'fin' => $fin, 'nivel' => $nivel,
+            'total' => $total, 'mostrando' => count($rows),
+            'fecha_stock' => $fStock ? Carbon::parse($fStock)->toDateString() : null,
+            'totales' => ['venta' => round($tot['vta'], 2), 'unds' => round($tot['unds'], 0), 'costo' => round($tot['costo'], 2)],
+            'rows' => $rows,
+        ];
+
+        if ($request->input('opc')) {
+            $o = $db->table('automatizacion_pla_ventas_diarias as p')
+                ->join('automatizacion_dm_sucursales_activas as s', 's.idsucursal', '=', 'p.idsucursal')
+                ->whereBetween('p.fecha_documento', [$ini, $fin]);
+            $resp['opciones'] = [
+                'tiendas'    => (clone $o)->distinct()->orderBy('s.sucursal')->pluck('s.sucursal')->all(),
+                'marcas'     => (clone $o)->whereNotNull('p.marca')->distinct()->orderBy('p.marca')->pluck('p.marca')->all(),
+                'categorias' => (clone $o)->whereNotNull('p.categoria')->distinct()->orderBy('p.categoria')->pluck('p.categoria')->all(),
+            ];
+        }
+        return response()->json($resp);
+    }
+
+    /** CSV por SKU: una fila por fecha × tienda × SKU (o modelo). */
+    public function skuExport(Request $request)
+    {
+        list($ini, $fin) = $this->rango($request, self::MAX_DIAS_EXPORT);
+        $nivel = $request->input('nivel') === 'sku' ? 'sku' : 'modelo';
+        $f = $this->filtrosSku($request);
+        $igv = self::IGV;
+        $nombre = "seguimiento_{$nivel}_{$ini}_{$fin}.csv";
+
+        return response()->streamDownload(function () use ($ini, $fin, $nivel, $f, $igv) {
+            $db = DB::connection('pgsql');
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            $cab = ['fecha', 'cod_tienda', 'tienda', 'marca', 'categoria', 'subcategoria', 'codigo_padre', 'descripcion_padre'];
+            if ($nivel === 'sku') { $cab[] = 'codigo_hijo'; $cab[] = 'descripcion_hijo'; }
+            $cab = array_merge($cab, ['venta_neta', 'devoluciones', 'unidades_netas', 'costo_mercaderia', 'margen_bruto', 'descuentos_promociones']);
+            fputcsv($out, $cab);
+
+            $grp = ['p.fecha_documento', 'p.idsucursal', 's.sucursal', 'p.marca', 'p.categoria', 'p.subcategoria', 'p.codigo_padre', 'p.descripcion_padre'];
+            $sel = "p.fecha_documento::text AS f, p.idsucursal, s.sucursal, p.marca, p.categoria, p.subcategoria, p.codigo_padre, p.descripcion_padre";
+            if ($nivel === 'sku') { $grp[] = 'p.codigo_hijo'; $grp[] = 'p.descripcion_hijo'; $sel .= ', p.codigo_hijo, p.descripcion_hijo'; }
+            $q = $this->baseSku($db, $ini, $fin, $f)
+                ->selectRaw($sel . ",
+                    SUM(p.importe_subtotal) AS vta, SUM(p.unidades) AS unds, SUM(p.costo_venta_neta) AS costo,
+                    SUM(p.importe_descuento_con_igv) AS dscto,
+                    SUM(CASE WHEN p.tipo_doc LIKE 'NC%' THEN -p.importe_subtotal ELSE 0 END) AS devol")
+                ->groupBy($grp)
+                ->orderBy('p.fecha_documento')->orderBy('s.sucursal');
+            foreach ($q->cursor() as $r) {
+                $vta = (float) $r->vta; $costo = (float) $r->costo;
+                $linea = [$r->f, $r->idsucursal, $r->sucursal, $r->marca, $r->categoria, $r->subcategoria, $r->codigo_padre, $r->descripcion_padre];
+                if ($nivel === 'sku') { $linea[] = $r->codigo_hijo; $linea[] = $r->descripcion_hijo; }
+                $linea[] = round($vta, 2);
+                $linea[] = round((float) $r->devol, 2);
+                $linea[] = round((float) $r->unds, 0);
+                $linea[] = round($costo, 2);
+                $linea[] = round($vta - $costo, 2);
+                $linea[] = $r->dscto === null ? '' : round((float) $r->dscto / $igv, 2);
+                fputcsv($out, $linea);
+            }
+            fclose($out);
+        }, $nombre, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     /** Detalle por sucursal (FF · TO · Tickets · ATV · CR vs 2025): mismo cálculo que la vista Follow-up FF vs TO. */

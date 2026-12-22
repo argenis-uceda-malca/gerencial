@@ -37,6 +37,11 @@
 .sd-tab.visto .sd-bubble{display:none}
 @keyframes sdPulse{0%,100%{box-shadow:-4px 4px 14px rgba(15,23,42,.2),0 0 0 0 rgba(124,108,255,.55)}50%{box-shadow:-4px 4px 14px rgba(15,23,42,.2),0 0 0 12px rgba(124,108,255,0)}}
 @keyframes sdBubble{0%,100%{transform:translateY(-50%) translateX(0)}50%{transform:translateY(-50%) translateX(-6px)}}
+
+/* Detalle por SKU */
+.sku-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sku-seg{width:auto}.sku-seg button{padding:5px 12px;white-space:nowrap}
+#grid-sku{height:calc(100vh - 250px);min-height:380px;width:100%}
 /* ══ Panel flotante (desde la derecha): Detalle por sucursal ══ */
 .sg-layout{display:block}
 .sg-main{min-width:0}
@@ -173,6 +178,11 @@
         <i class="bx bx-table"></i>Detalle diario por tienda
       </button>
     </li>
+    <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-sku" id="btn-tab-sku">
+        <i class="bx bx-barcode"></i>Detalle por SKU
+      </button>
+    </li>
   </ul>
 
   <div class="tab-content" style="padding:0;">
@@ -227,6 +237,30 @@
             <span class="ms-auto small text-muted align-self-center" id="cnt"></span>
           </div>
           <div class="sg-wrap"><table class="sg-t" id="tbl"><thead></thead><tbody></tbody></table></div>
+        </div>
+      </div>
+    </div>
+
+    {{-- ══ TAB SKU ══ --}}
+    <div class="tab-pane fade" id="tab-sku">
+      <div class="tab-card">
+        <div class="tab-loader" id="sku-loader">
+          <div class="text-center"><div class="loader-icon"></div><p class="loader-text">Cargando SKU…</p></div>
+        </div>
+        <div class="card-body p-3">
+          <div class="sku-tools">
+            <div class="sd-seg sku-seg" id="sku-nivel">
+              <button type="button" data-n="modelo" class="active">Modelo</button>
+              <button type="button" data-n="sku">SKU (talla / color)</button>
+            </div>
+            <select id="sku-tienda" class="sg-date"><option value="">Todas las tiendas</option></select>
+            <select id="sku-marca" class="sg-date"><option value="">Todas las marcas</option></select>
+            <select id="sku-cat" class="sg-date"><option value="">Todas las categorías</option></select>
+            <input type="text" id="sku-q" class="sg-date" style="min-width:210px" placeholder="Código o descripción…">
+            <a class="sg-btn ms-auto" id="sku-csv" href="#"><i class="bx bx-download"></i> CSV diario por SKU</a>
+          </div>
+          <div class="sg-note" id="sku-info" style="margin:6px 2px 8px"></div>
+          <div id="grid-sku" class="ag-theme-quartz"></div>
         </div>
       </div>
     </div>
@@ -564,6 +598,7 @@ async function loadPivotData(){
     ALL_DATA = j.rows || [];
     buildFilterOptions(); buildFilterBar(); applyPivot();
     if (elById('btn-tab-detalle').classList.contains('active')) loadDetalle();
+    if (skuActivo()) loadSku(true);
   } catch(e){
     console.error(e);
     elById('pivot-loader').classList.remove('show');
@@ -771,6 +806,97 @@ document.querySelectorAll('#sd-estado button').forEach(function(b){
     this.classList.add('active'); sdFilter.estado = this.dataset.st; sdApply();
   });
 });
+
+
+/* ══════════════ DETALLE POR SKU ══════════════ */
+var URL_SKU = @json($urls['sku']), URL_SKU_EXP = @json($urls['sku_export']);
+var gridSku = null, skuNivel = 'modelo', skuKey = null, skuTimer = null, skuSeq = 0;
+function skuQs(extra){
+  var p = new URLSearchParams({ini:activeIni, fin:activeFin, nivel:skuNivel, tienda:elById('sku-tienda').value,
+    marca:elById('sku-marca').value, categoria:elById('sku-cat').value, q:elById('sku-q').value.trim()});
+  if(extra) Object.keys(extra).forEach(function(k){ p.set(k, extra[k]); });
+  return p.toString();
+}
+var sM = function(p){ return p.value==null ? '-' : 'S/ '+Number(p.value).toLocaleString('es-PE',{maximumFractionDigits:0}); };
+var sM2 = function(p){ return p.value==null ? '-' : 'S/ '+Number(p.value).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2}); };
+var sN = function(p){ return p.value==null ? '-' : Number(p.value).toLocaleString('es-PE',{maximumFractionDigits:0}); };
+var sP = function(p){ return p.value==null ? '-' : Number(p.value).toFixed(1)+'%'; };
+function skuCols(){
+  var c = [
+    { field:'cod', headerName: skuNivel==='sku'?'Código SKU':'Código modelo', pinned:'left', width:150 },
+    { field:'descr', headerName:'Descripción', pinned:'left', width:250 }
+  ];
+  if(skuNivel==='sku'){
+    c.push({ field:'modelo', headerName:'Modelo', width:120 });
+    c.push({ field:'talla', headerName:'Talla', width:95, valueFormatter:function(p){return p.value||'-';} });
+    c.push({ field:'color', headerName:'Color', width:110, valueFormatter:function(p){return p.value||'-';} });
+  }
+  return c.concat([
+    { field:'marca', headerName:'Marca', width:150 },
+    { field:'categoria', headerName:'Categoría', width:140 },
+    { field:'venta', headerName:'Venta neta', width:115, type:'rightAligned', valueFormatter:sM, sort:'desc' },
+    { field:'unds', headerName:'Unid.', width:80, type:'rightAligned', valueFormatter:sN },
+    { field:'pprom', headerName:'P. prom', width:95, type:'rightAligned', valueFormatter:sM2 },
+    { field:'devol', headerName:'Devol. (NC)', width:105, type:'rightAligned', valueFormatter:sM },
+    { field:'dscto', headerName:'Desc. promo', width:105, type:'rightAligned', valueFormatter:sM },
+    { field:'costo', headerName:'Costo', width:105, type:'rightAligned', valueFormatter:sM },
+    { field:'margen', headerName:'Margen', width:105, type:'rightAligned', valueFormatter:sM },
+    { field:'margen_pct', headerName:'Margen %', width:95, type:'rightAligned', valueFormatter:sP },
+    { field:'tiendas', headerName:'Tiendas', width:85, type:'rightAligned', valueFormatter:sN },
+    { field:'stock', headerName:'Stock', width:85, type:'rightAligned', valueFormatter:sN },
+    { field:'stock_costo', headerName:'Stock costo', width:110, type:'rightAligned', valueFormatter:sM },
+    { field:'pct_vendido', headerName:'% vendido', width:100, type:'rightAligned', valueFormatter:sP },
+  ]);
+}
+function ensureSkuGrid(){
+  if(gridSku) return;
+  gridSku = agGrid.createGrid(elById('grid-sku'), {
+    columnDefs: skuCols(), rowData: [],
+    defaultColDef:{ resizable:true, sortable:true, cellStyle:{fontSize:'12px'} },
+    suppressCellFocus:true, animateRows:false,
+  });
+}
+async function loadSku(withOpts){
+  ensureSkuGrid();
+  var seq = ++skuSeq;
+  elById('sku-loader').classList.add('show');
+  elById('sku-csv').href = URL_SKU_EXP+'?'+skuQs();
+  try {
+    var r = await fetch(URL_SKU+'?'+skuQs(withOpts?{opc:1}:null), {headers:{'Accept':'application/json'}});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    var j = await r.json();
+    if(seq !== skuSeq) return;   // llegó una respuesta más nueva
+    if(j.opciones){
+      var fill = function(id, all, list){
+        var el = elById(id), cur = el.value;
+        el.innerHTML = '<option value="">'+all+'</option>'+list.map(function(x){ return '<option>'+escHtml(x)+'</option>'; }).join('');
+        el.value = list.indexOf(cur) >= 0 ? cur : '';
+      };
+      fill('sku-tienda','Todas las tiendas', j.opciones.tiendas);
+      fill('sku-marca','Todas las marcas', j.opciones.marcas);
+      fill('sku-cat','Todas las categorías', j.opciones.categorias);
+    }
+    gridSku.setGridOption('columnDefs', skuCols());
+    gridSku.setGridOption('rowData', j.rows || []);
+    var f = function(x){ return Number(x).toLocaleString('es-PE',{maximumFractionDigits:0}); };
+    elById('sku-info').textContent = (j.mostrando < j.total ? 'Mostrando los '+f(j.mostrando)+' de mayor venta de '+f(j.total)+'. ' : f(j.total)+' '+(skuNivel==='sku'?'SKU':'modelos')+'. ')
+      + 'Total: S/ '+f(j.totales.venta)+' · '+f(j.totales.unds)+' unid. · Stock al '+(j.fecha_stock||'—')+' (solo tiendas). '
+      + '% vendido = unidades vendidas / (vendidas + stock). El CSV trae el detalle diario por tienda y SKU de todo el rango.';
+    skuKey = activeIni+'|'+activeFin;
+  } catch(e){
+    console.error(e); elById('sku-info').textContent = 'No se pudo cargar el detalle por SKU.';
+  } finally { if(seq === skuSeq) elById('sku-loader').classList.remove('show'); }
+}
+function skuActivo(){ return elById('btn-tab-sku').classList.contains('active'); }
+elById('btn-tab-sku').addEventListener('click', function(){ if(skuKey !== activeIni+'|'+activeFin) loadSku(true); });
+document.querySelectorAll('#sku-nivel button').forEach(function(b){
+  b.addEventListener('click', function(){
+    document.querySelectorAll('#sku-nivel button').forEach(function(x){ x.classList.remove('active'); });
+    this.classList.add('active'); skuNivel = this.dataset.n; loadSku(false);
+  });
+});
+['sku-tienda','sku-marca','sku-cat'].forEach(function(id){ elById(id).addEventListener('change', function(){ loadSku(false); }); });
+elById('sku-q').addEventListener('input', function(){ clearTimeout(skuTimer); skuTimer = setTimeout(function(){ loadSku(false); }, 350); });
 
 /* ══════════════ INIT ══════════════ */
 document.addEventListener('DOMContentLoaded', function(){

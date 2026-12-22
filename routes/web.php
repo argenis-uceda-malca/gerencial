@@ -105,6 +105,8 @@ Route::middleware('session.auth')->group(function () {
     Route::get('/dashboard/seguimiento/data', [App\Http\Controllers\DashboardSeguimientoController::class, 'data'])->name('dashboard.seguimiento.data');
     Route::get('/dashboard/seguimiento/pivot', [App\Http\Controllers\DashboardSeguimientoController::class, 'pivot'])->name('dashboard.seguimiento.pivot');
     Route::get('/dashboard/seguimiento/sucursales', [App\Http\Controllers\DashboardSeguimientoController::class, 'sucursales'])->name('dashboard.seguimiento.sucursales');
+    Route::get('/dashboard/seguimiento/sku', [App\Http\Controllers\DashboardSeguimientoController::class, 'sku'])->name('dashboard.seguimiento.sku');
+    Route::get('/dashboard/seguimiento/sku/export', [App\Http\Controllers\DashboardSeguimientoController::class, 'skuExport'])->name('dashboard.seguimiento.sku.export');
     Route::get('/dashboard/seguimiento/export', [App\Http\Controllers\DashboardSeguimientoController::class, 'export'])->name('dashboard.seguimiento.export');
 
     Route::get('/dashboard/reporte-consolidado', [App\Http\Controllers\DashboardConsolidadoController::class, 'index'])->name('dashboard.reporte.consolidado');
@@ -136,6 +138,8 @@ if ($segSlug = config('app.seguimiento_public_slug')) {
     Route::get('/p/' . $segSlug . '/pivot', [$segCtl, 'pivot'])->name('seguimiento.publico.pivot');
     Route::get('/p/' . $segSlug . '/sucursales', [$segCtl, 'sucursales'])->name('seguimiento.publico.sucursales');
     Route::get('/p/' . $segSlug . '/export', [$segCtl, 'export'])->name('seguimiento.publico.export');
+    Route::get('/p/' . $segSlug . '/sku', [$segCtl, 'sku'])->name('seguimiento.publico.sku');
+    Route::get('/p/' . $segSlug . '/sku-export', [$segCtl, 'skuExport'])->name('seguimiento.publico.sku.export');
 }
 
 
