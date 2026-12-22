@@ -21,6 +21,7 @@ return [
     | pública no se registra (404). Para rotarla basta con cambiarlo.
     */
     'ffto_public_slug' => env('FFTO_PUBLIC_SLUG'),
+    'seguimiento_public_slug' => env('SEGUIMIENTO_PUBLIC_SLUG'),
 
     /*
     |--------------------------------------------------------------------------

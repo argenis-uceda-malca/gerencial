@@ -101,6 +101,12 @@ Route::middleware('session.auth')->group(function () {
     Route::get('/dashboard/reporte/pivot', [App\Http\Controllers\DashboardReporteController::class, 'pivot'])->name('dashboard.reporte.pivot');
     Route::post('/dashboard/reporte/enviar-ejecutivo', [App\Http\Controllers\DashboardReporteController::class, 'enviarEjecutivo'])->name('dashboard.reporte.enviar-ejecutivo');
 
+    Route::get('/dashboard/seguimiento', [App\Http\Controllers\DashboardSeguimientoController::class, 'index'])->name('dashboard.seguimiento');
+    Route::get('/dashboard/seguimiento/data', [App\Http\Controllers\DashboardSeguimientoController::class, 'data'])->name('dashboard.seguimiento.data');
+    Route::get('/dashboard/seguimiento/pivot', [App\Http\Controllers\DashboardSeguimientoController::class, 'pivot'])->name('dashboard.seguimiento.pivot');
+    Route::get('/dashboard/seguimiento/sucursales', [App\Http\Controllers\DashboardSeguimientoController::class, 'sucursales'])->name('dashboard.seguimiento.sucursales');
+    Route::get('/dashboard/seguimiento/export', [App\Http\Controllers\DashboardSeguimientoController::class, 'export'])->name('dashboard.seguimiento.export');
+
     Route::get('/dashboard/reporte-consolidado', [App\Http\Controllers\DashboardConsolidadoController::class, 'index'])->name('dashboard.reporte.consolidado');
     Route::get('/dashboard/reporte-consolidado/pivot', [App\Http\Controllers\DashboardConsolidadoController::class, 'pivot'])->name('dashboard.reporte.consolidado.pivot');
     Route::get('/dashboard/reporte-consolidado/dia', [App\Http\Controllers\DashboardConsolidadoController::class, 'dia'])->name('dashboard.reporte.consolidado.dia');
@@ -119,6 +125,17 @@ Route::middleware('session.auth')->group(function () {
 if ($fftoSlug = config('app.ffto_public_slug')) {
     Route::get('/p/' . $fftoSlug, [App\Http\Controllers\DashboardFfToController::class, 'index'])->name('dashboard.ffto');
     Route::get('/p/' . $fftoSlug . '/data', [App\Http\Controllers\DashboardFfToController::class, 'data'])->name('dashboard.ffto.data');
+}
+
+// Seguimiento diario por tienda: versión pública (sin login), con slug secreto
+// (SEGUIMIENTO_PUBLIC_SLUG en .env). Misma vista que /dashboard/seguimiento.
+if ($segSlug = config('app.seguimiento_public_slug')) {
+    $segCtl = App\Http\Controllers\DashboardSeguimientoController::class;
+    Route::get('/p/' . $segSlug, [$segCtl, 'index'])->name('seguimiento.publico');
+    Route::get('/p/' . $segSlug . '/data', [$segCtl, 'data'])->name('seguimiento.publico.data');
+    Route::get('/p/' . $segSlug . '/pivot', [$segCtl, 'pivot'])->name('seguimiento.publico.pivot');
+    Route::get('/p/' . $segSlug . '/sucursales', [$segCtl, 'sucursales'])->name('seguimiento.publico.sucursales');
+    Route::get('/p/' . $segSlug . '/export', [$segCtl, 'export'])->name('seguimiento.publico.export');
 }
 
 

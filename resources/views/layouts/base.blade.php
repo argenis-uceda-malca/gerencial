@@ -549,6 +549,15 @@
             </li>
             @endif
 
+            @if (in_array('acceso_reporte_ventas', session('permisos', [])))
+            <li class="menu-item{{ request()->routeIs('dashboard.seguimiento') ? ' active' : '' }}">
+                <a href="{{ route('dashboard.seguimiento') }}" class="menu-link">
+                  <i class="menu-icon tf-icons bx bx-store-alt"></i>
+                  <div>Seguimiento Tiendas</div>
+                </a>
+            </li>
+            @endif
+
             @if (in_array('acceso_ff_to', session('permisos', [])) && Route::has('dashboard.ffto'))
             <li class="menu-item{{ request()->routeIs('dashboard.ffto') ? ' active' : '' }}">
                 <a href="{{ route('dashboard.ffto') }}" class="menu-link">
