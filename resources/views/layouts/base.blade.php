@@ -1104,6 +1104,7 @@
         // ══════════════════════════════════════════════════════════
         (function () {
             const STORAGE_KEY = 'theme_preference';
+            const SEGUIR_SO = {{ session('username') ? 'true' : 'false' }};
             const html = document.documentElement;
             const btn = document.getElementById('theme-toggle');
             const iconMoon = document.getElementById('theme-icon-moon');
@@ -1129,7 +1130,8 @@
                 if (saved === 'dark') setTheme(true);
                 else if (saved === 'light') setTheme(false);
                 // else: no saved preference → respect OS preference
-                else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+                // (sin sesión —vistas públicas— el tema por defecto es claro)
+                else if (SEGUIR_SO && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
                     setTheme(true);
                 }
             } catch (e) {}
@@ -1148,7 +1150,7 @@
                 mq.addEventListener('change', function (e) {
                     try {
                         const saved = localStorage.getItem(STORAGE_KEY);
-                        if (!saved) setTheme(e.matches);
+                        if (!saved && SEGUIR_SO) setTheme(e.matches);
                     } catch (ex) {}
                 });
             }

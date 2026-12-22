@@ -42,6 +42,7 @@
 .sku-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .sku-seg{width:auto}.sku-seg button{padding:5px 12px;white-space:nowrap}
 #grid-sku{height:calc(100vh - 250px);min-height:380px;width:100%}
+#grid-det{height:calc(100vh - 220px);min-height:380px;width:100%}
 /* ══ Panel flotante (desde la derecha): Detalle por sucursal ══ */
 .sg-layout{display:block}
 .sg-main{min-width:0}
@@ -236,7 +237,7 @@
             </select>
             <span class="ms-auto small text-muted align-self-center" id="cnt"></span>
           </div>
-          <div class="sg-wrap"><table class="sg-t" id="tbl"><thead></thead><tbody></tbody></table></div>
+          <div id="grid-det" class="ag-theme-quartz"></div>
         </div>
       </div>
     </div>
@@ -327,10 +328,11 @@ var DEFAULT_CFG = {
 var FILTER_DIMS = [
   { key:'Canal', label:'Canal' }, { key:'Marca', label:'Marca' },
   { key:'Tienda', label:'Tienda' }, { key:'Categoría', label:'Categoría' },
+  { key:'Semana', label:'Semana' }, { key:'Día', label:'Día' },
 ];
 var FILTERS = {}; FILTER_DIMS.forEach(function(f){ FILTERS[f.key] = new Set(); });
 var FILTER_OPTIONS = {};
-var LS_KEY = 'pivot_seguimiento_cfg_v1', LS_FILTERS_KEY = 'pivot_seguimiento_filters_v2', LS_PANEL_KEY = 'pivot_seguimiento_panel_collapsed';
+var LS_KEY = 'pivot_seguimiento_cfg_v1', LS_FILTERS_KEY = 'pivot_seguimiento_filters_v3', LS_PANEL_KEY = 'pivot_seguimiento_panel_collapsed';
 
 var ALL_DATA = [], gridPivot = null, collapsed = new Set(), sortables = [];
 var activeIni = @json($mesIni), activeFin = @json($ayer);
@@ -351,6 +353,14 @@ function buildFilterOptions(){
     });
     FILTER_OPTIONS[f.key] = arr;
   });
+  // Tienda: por defecto todas seleccionadas (los nuevos rangos traen su propia lista)
+  if(FILTERS['Tienda'].size === 0) selectAllTiendas();
+}
+function selectAllTiendas(){ FILTERS['Tienda'] = new Set(FILTER_OPTIONS['Tienda'] || []); }
+function filtroActivo(f){
+  var n = FILTERS[f.key].size;
+  if(f.key === 'Tienda') return n > 0 && n < (FILTER_OPTIONS['Tienda']||[]).length;
+  return n > 0;
 }
 function getFilteredData(){
   var act = FILTER_DIMS.filter(function(f){ return FILTERS[f.key].size > 0; });
@@ -358,10 +368,10 @@ function getFilteredData(){
   return ALL_DATA.filter(function(r){ return act.every(function(f){ return FILTERS[f.key].has(String(r[f.key])); }); });
 }
 function updateClearFiltersBtn(){
-  elById('btn-clear-filters').classList.toggle('show', FILTER_DIMS.some(function(f){ return FILTERS[f.key].size>0; }));
+  elById('btn-clear-filters').classList.toggle('show', FILTER_DIMS.some(filtroActivo));
 }
 function saveFilters(){
-  var plain = {}; FILTER_DIMS.forEach(function(f){ plain[f.key] = Array.from(FILTERS[f.key]); });
+  var plain = {}; FILTER_DIMS.forEach(function(f){ plain[f.key] = filtroActivo(f) ? Array.from(FILTERS[f.key]) : []; });
   try { localStorage.setItem(LS_FILTERS_KEY, JSON.stringify(plain)); } catch(e){}
 }
 function loadFilters(){
@@ -457,6 +467,16 @@ var rowStyleFn = function(p){
   if(p.data._isGroup) return {fontWeight:'600',background:'var(--sb-row-group-bg)'};
   return null;
 };
+// El motor marca las columnas de valores como fijas; aquí se liberan para poder arrastrarlas (la de etiquetas queda anclada)
+function habilitarMover(defs){
+  (function walk(list){
+    list.forEach(function(c){
+      if(c.children){ walk(c.children); return; }
+      if(c.__label){ c.lockPosition = 'left'; return; }
+      c.suppressMovable = false;
+    });
+  })(defs);
+}
 function attachFormatters(defs){
   (function walk(list){
     list.forEach(function(c){
@@ -548,6 +568,7 @@ function applyPivot(){
   }
   var res = PivotEngine.compute(filtered, { rows:cfg.rows, cols:cfg.cols, values:cfg.values, collapsed:collapsed, orderMap:ORDER_MAP });
   attachFormatters(res.columnDefs);
+  habilitarMover(res.columnDefs);
   gridPivot.setGridOption('columnDefs', res.columnDefs);
   gridPivot.setGridOption('rowData', res.rowData);
   gridPivot.setGridOption('pinnedBottomRowData', res.pinnedBottom);
@@ -605,24 +626,44 @@ async function loadPivotData(){
   }
 }
 
-/* ══════════════ DETALLE DIARIO POR TIENDA ══════════════ */
-var DET_COLS = [
-  ['fecha','Fecha','t'],['cod_tienda','Cód.','t'],['tienda','Tienda','t'],['marca','Marca','t'],['canal','Canal','t'],
-  ['venta_neta','Venta neta','m'],['devoluciones','Devol.','m'],['unidades','Unid.','n'],['tickets','Tickets','n'],
-  ['descuentos','Desc. promo','m'],['costo','Costo','m'],['margen_pct','Margen %','p'],
-  ['meta','Meta','m'],['cumplimiento','Cumpl. %','c'],['ff','Tráfico','n'],['conversion','Conv. %','p2'],
-  ['stock_unds','Stock u.','n'],['observacion','Observación','o']
-];
-function nf(v,d){ return Number(v).toLocaleString('es-PE',{minimumFractionDigits:d,maximumFractionDigits:d}); }
-function detCell(r,c){
-  var v = r[c[0]];
-  if (v === null || v === undefined || v === '') return c[2]==='o' ? '' : '<span class="sg-na">—</span>';
-  switch(c[2]){
-    case 'm': return nf(v,2); case 'n': return nf(v,0); case 'p': return nf(v,1)+'%'; case 'p2': return nf(v,2)+'%';
-    case 'c': return '<span class="'+(v<90?'sg-red':(v>=100?'sg-green':''))+'">'+nf(v,1)+'%</span>';
-    case 'o': return '<span class="sg-obs">'+escHtml(v)+'</span>';
-    default: return escHtml(v);
-  }
+/* ══════════════ DETALLE DIARIO POR TIENDA (AG Grid: ordenar y mover columnas) ══════════════ */
+var gridDet = null;
+var dM  = function(p){ return p.value==null ? '—' : Number(p.value).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2}); };
+var dN  = function(p){ return p.value==null ? '—' : Number(p.value).toLocaleString('es-PE',{maximumFractionDigits:0}); };
+var dP1 = function(p){ return p.value==null ? '—' : Number(p.value).toFixed(1)+'%'; };
+var dP2 = function(p){ return p.value==null ? '—' : Number(p.value).toFixed(2)+'%'; };
+var dT  = function(p){ return p.value==null || p.value==='' ? '—' : p.value; };
+function detCols(){
+  var R = 'rightAligned';
+  return [
+    { field:'fecha', headerName:'Fecha', pinned:'left', width:105 },
+    { field:'tienda', headerName:'Tienda', pinned:'left', width:210 },
+    { field:'cod_tienda', headerName:'Cód.', width:80 },
+    { field:'marca', headerName:'Marca', width:150 },
+    { field:'canal', headerName:'Canal', width:120 },
+    { field:'venta_neta', headerName:'Venta neta', width:115, type:R, valueFormatter:dM },
+    { field:'devoluciones', headerName:'Devol. (NC)', width:105, type:R, valueFormatter:dM },
+    { field:'unidades', headerName:'Unid.', width:85, type:R, valueFormatter:dN },
+    { field:'tickets', headerName:'Tickets', width:90, type:R, valueFormatter:dN },
+    { field:'descuentos', headerName:'Desc. promo', width:110, type:R, valueFormatter:dM },
+    { field:'costo', headerName:'Costo', width:105, type:R, valueFormatter:dM },
+    { field:'margen_pct', headerName:'Margen %', width:95, type:R, valueFormatter:dP1 },
+    { field:'meta', headerName:'Meta', width:105, type:R, valueFormatter:dM },
+    { field:'cumplimiento', headerName:'Cumpl. %', width:100, type:R, valueFormatter:dP1,
+      cellClass:function(p){ return p.value==null ? 'sg-na' : (p.value<90 ? 'sg-red' : (p.value>=100 ? 'sg-green' : '')); } },
+    { field:'ff', headerName:'Tráfico', width:90, type:R, valueFormatter:dN },
+    { field:'conversion', headerName:'Conv. %', width:95, type:R, valueFormatter:dP2 },
+    { field:'stock_unds', headerName:'Stock u.', width:90, type:R, valueFormatter:dN },
+    { field:'observacion', headerName:'Observación', width:260, cellClass:'sg-obs' },
+  ];
+}
+function ensureDetGrid(){
+  if(gridDet) return;
+  gridDet = agGrid.createGrid(elById('grid-det'), {
+    columnDefs: detCols(), rowData: [],
+    defaultColDef:{ resizable:true, sortable:true, cellStyle:{fontSize:'12px'} },
+    suppressCellFocus:true, animateRows:false,
+  });
 }
 function detVisibles(){
   var q = elById('q').value.trim().toLowerCase(), a = elById('f-alerta').value;
@@ -636,16 +677,13 @@ function detVisibles(){
   });
 }
 function renderDetalle(){
+  ensureDetGrid();
   var v = detVisibles();
-  v.sort(function(x,y){ var a=x[detSortK], b=y[detSortK]; if(a===b) return 0; if(a===null) return 1; if(b===null) return -1; return (a>b?1:-1)*detSortD; });
-  document.querySelector('#tbl thead').innerHTML = '<tr>'+DET_COLS.map(function(c){return '<th class="'+(c[2]==='t'||c[2]==='o'?'t':'')+'" data-k="'+c[0]+'">'+c[1]+'</th>';}).join('')+'</tr>';
-  var show = v.slice(0,1500);
-  document.querySelector('#tbl tbody').innerHTML = show.map(function(r){
-    return '<tr>'+DET_COLS.map(function(c){return '<td class="'+(c[2]==='t'||c[2]==='o'?'t':'')+'">'+detCell(r,c)+'</td>';}).join('')+'</tr>';
-  }).join('');
-  elById('cnt').textContent = v.length+' filas'+(v.length>show.length?' (se muestran '+show.length+'; el CSV trae todo)':'');
+  gridDet.setGridOption('rowData', v);
+  elById('cnt').textContent = v.length.toLocaleString('es-PE')+' filas';
 }
 async function loadDetalle(){
+  ensureDetGrid();
   elById('cnt').textContent = 'Cargando…';
   try {
     var r = await fetch(URL_DATA+'?'+qs(), {headers:{'Accept':'application/json'}});
@@ -655,10 +693,6 @@ async function loadDetalle(){
 elById('btn-tab-detalle').addEventListener('click', function(){ if(!detLoaded) loadDetalle(); });
 elById('q').addEventListener('input', renderDetalle);
 elById('f-alerta').addEventListener('change', renderDetalle);
-elById('tbl').addEventListener('click', function(e){
-  var th = e.target.closest('th'); if(!th) return;
-  var k = th.getAttribute('data-k'); detSortD = (detSortK===k)?-detSortD:1; detSortK = k; renderDetalle();
-});
 
 /* ══════════════ EVENTOS ══════════════ */
 document.querySelectorAll('.periodo-pill').forEach(function(btn){
@@ -680,7 +714,7 @@ elById('btn-reset').addEventListener('click', function(){
   buildPanel(JSON.parse(JSON.stringify(DEFAULT_CFG))); applyPivot();
 });
 elById('btn-clear-filters').addEventListener('click', function(){
-  FILTER_DIMS.forEach(function(f){ FILTERS[f.key].clear(); }); buildFilterBar(); onFiltersChanged();
+  FILTER_DIMS.forEach(function(f){ FILTERS[f.key].clear(); }); selectAllTiendas(); buildFilterBar(); onFiltersChanged();
 });
 elById('pv-panel-toggle').addEventListener('click', function(){
   var c = document.querySelector('.pv-panel').classList.toggle('collapsed');
@@ -922,7 +956,8 @@ document.addEventListener('DOMContentLoaded', function(){
   });
   buildPanel(loadSaved() || JSON.parse(JSON.stringify(DEFAULT_CFG)));
   loadFilters();
-  try { if(localStorage.getItem(LS_PANEL_KEY) === '1') document.querySelector('.pv-panel').classList.add('collapsed'); } catch(e){}
+  // "Configurar tabla" siempre arranca comprimido
+  document.querySelector('.pv-panel').classList.add('collapsed');
   loadPivotData();
 });
 </script>
