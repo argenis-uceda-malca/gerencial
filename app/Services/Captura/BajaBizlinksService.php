@@ -197,6 +197,7 @@ class BajaBizlinksService
                 'fechaEmisionComprobante' => $emision,
                 'fechaGeneracionResumen'  => $hoy,
                 'razonSocialEmisor'       => $h->razonSocialEmisor,
+                'inHabilitado'            => '1',
                 'resumenTipo'             => 'RA',
                 'bl_estadoRegistro'       => 'A',
             ]);
@@ -247,6 +248,7 @@ class BajaBizlinksService
                 'fechaEmisionComprobante' => $emision,
                 'fechaGeneracionResumen'  => $hoy,
                 'razonSocialEmisor'       => $h->razonSocialEmisor,
+                'inHabilitado'            => '1',
                 'resumenTipo'             => 'RC',
                 'bl_estadoRegistro'       => 'A',
             ]);
