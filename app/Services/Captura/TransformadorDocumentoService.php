@@ -105,15 +105,9 @@ class TransformadorDocumentoService
             ];
         })->values()->all();
 
-        // Líneas con subtotal=0 y total=0 (ej. bolsa absorbida en ajuste de cabecera)
-        // generan PriceAmount=0 que Bizlinks rechaza con error 2367.
-        $detalleTransformado = array_values(array_filter(
-            $detalleTransformado,
-            function ($linea) {
-                return (float) $linea['importeTotalSinImpuesto'] > 0.0
-                    || (float) $linea['importeTotalItem'] > 0.0;
-            }
-        ));
+        // Líneas en 0 (ej. bolsa regalada o absorbida en el descuento) se omiten:
+        // SUNAT rechaza PriceAmount=0 / "-0" con error 2367.
+        $detalleTransformado = $this->quitarLineasEnCero($detalleTransformado);
 
         $sumaDetalleTotal = array_sum(array_column($detalleTransformado, 'importeTotalItem'));
 
@@ -153,6 +147,9 @@ class TransformadorDocumentoService
                 $linea['importeUnitarioConImpuesto']= (string) round($totalLinea    / $cantidad, 6);
             }
             unset($linea);
+            // El reparto del descuento puede dejar la última línea (normalmente la
+            // bolsa) en 0 o -0: volver a quitarlas después de escalar.
+            $detalleTransformado = $this->quitarLineasEnCero($detalleTransformado);
             $sumaDetalleTotal = array_sum(array_column($detalleTransformado, 'importeTotalItem'));
         }
 
@@ -293,6 +290,17 @@ class TransformadorDocumentoService
      * via IDTRANSACCION_ORIGEN, del documento original para armar el prefijo de serie
      * (F=NC/ND de Factura, B=NC/ND de Boleta — mismo formato que el doc original).
      */
+    /**
+     * Quita las líneas cuyo importe con impuestos redondeado a 2 decimales es 0
+     * o negativo (bolsas en 0, restos del reparto de descuento).
+     */
+    private function quitarLineasEnCero(array $lineas): array
+    {
+        return array_values(array_filter($lineas, function ($linea) {
+            return round((float) $linea['importeTotalItem'], 2) > 0.0;
+        }));
+    }
+
     private function obtenerDatosReferenciaNcNd(
         ConnectionInterface $conexion,
         int $idTransaccion,

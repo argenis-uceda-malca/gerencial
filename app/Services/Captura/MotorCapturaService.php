@@ -51,6 +51,14 @@ class MotorCapturaService
     {
         $resumen = ['capturados' => 0, 'cuarentena' => 0, 'errores' => 0];
 
+        // Una sola corrida por tienda a la vez: si otra ejecución del motor
+        // (mutex del scheduler vencido, corrida manual) ya la está procesando, se salta.
+        $claveTienda = 'tienda:' . $tienda->codigo_tienda;
+        if (! $this->bloquear($claveTienda, 0)) {
+            FeLogSistema::log('INFO', 'MOTOR_CAPTURA', "Tienda {$tienda->codigo_tienda}: omitida, otra ejecución la está procesando.", $tienda->codigo_tienda);
+            return $resumen;
+        }
+
         try {
             $conexionSoluflex = $this->conexiones->conexionSoluflex($tienda);
             $pfxSoluflex      = $this->conexiones->prefijoSoluflex($tienda);
@@ -133,6 +141,7 @@ class MotorCapturaService
         } finally {
             $this->conexiones->cerrar($tienda, 'soluflex');
             $this->conexiones->cerrar($tienda, 'bizlinks');
+            $this->desbloquear($claveTienda, 0);
         }
 
         return $resumen;
@@ -190,7 +199,60 @@ class MotorCapturaService
         }
     }
 
+    /**
+     * Bloqueo por documento: dos procesos (motor + Forzar, o dos corridas del
+     * motor) capturando el mismo documento a la vez se borraban las líneas en
+     * Bizlinks y SUNAT recibía la factura incompleta (error 3277). Con el
+     * bloqueo, el segundo proceso espera su turno y al leer el registro ya lo
+     * ve CAPTURADO, así que no vuelve a insertarlo.
+     */
     private function procesarVenta(FeTienda $tienda, ConnectionInterface $conexionSoluflex, string $pfxSoluflex, object $venta, array &$resumen): void
+    {
+        $clave = 'doc:' . $tienda->codigo_tienda;
+        $idt   = (int) $venta->IDTRANSACCION;
+        if (! $this->bloquear($clave, $idt, 60)) {
+            FeLogSistema::log('WARNING', 'MOTOR_CAPTURA', "IDTRANSACCION {$idt}: otro proceso lo está capturando, se omite en esta corrida.", $tienda->codigo_tienda);
+            return;
+        }
+        try {
+            $this->procesarVentaBloqueada($tienda, $conexionSoluflex, $pfxSoluflex, $venta, $resumen);
+        } finally {
+            $this->desbloquear($clave, $idt);
+        }
+    }
+
+    /**
+     * Bloqueo asesor de Postgres (entre procesos; se libera solo si el proceso muere).
+     * $esperaSeg > 0 reintenta cada segundo hasta ese límite.
+     */
+    private function bloquear(string $clave, int $id, int $esperaSeg = 0): bool
+    {
+        $db = (new FeControlRegistro())->getConnection();
+        $limite = time() + $esperaSeg;
+        do {
+            $fila = $db->selectOne('SELECT pg_try_advisory_lock(hashtext(?), ?) AS ok', [$clave, $id]);
+            if ($fila && $fila->ok) {
+                return true;
+            }
+            if ($esperaSeg > 0) {
+                sleep(1);
+            }
+        } while (time() < $limite);
+
+        return false;
+    }
+
+    private function desbloquear(string $clave, int $id): void
+    {
+        try {
+            (new FeControlRegistro())->getConnection()
+                ->selectOne('SELECT pg_advisory_unlock(hashtext(?), ?) AS ok', [$clave, $id]);
+        } catch (Throwable $e) {
+            // Si la conexión se cayó, Postgres ya liberó el bloqueo.
+        }
+    }
+
+    private function procesarVentaBloqueada(FeTienda $tienda, ConnectionInterface $conexionSoluflex, string $pfxSoluflex, object $venta, array &$resumen): void
     {
         // NC/ND: SUNAT rechaza (2119) si el documento modificado aún no está registrado.
         // OMITIR  = el original es de una serie < 400 (no electrónica): nunca se envía.

@@ -56,7 +56,7 @@ class Kernel extends ConsoleKernel
         // se solapen ejecuciones si una tienda tarda más de 60 s en procesar.
         $schedule->command('captura:ejecutar')
              ->everyMinute()
-             ->withoutOverlapping(5)
+             ->withoutOverlapping(30)
              ->runInBackground();
 
         $schedule->command('captura:monitorear-bizlinks')

@@ -71,13 +71,24 @@ class MonitorearBizlinks extends Command
                 // L = en Resumen Diario (pendiente de procesamiento nocturno).
                 // E = error transitorio en Bizlinks.
                 // NULL = recién capturado, sin estado aún.
-                $q->whereNull('estado_bizlinks')
-                  ->orWhereIn('estado_bizlinks', ['L', 'E', 'P']);
-            })
-            ->where(function ($q) {
-                // No re-sincronizar si ya se revisó hace menos de 5 minutos.
-                $q->whereNull('fecha_sync_bizlinks')
-                  ->orWhere('fecha_sync_bizlinks', '<', now()->subMinutes(5));
+                $q->where(function ($q2) {
+                    $q2->whereNull('estado_bizlinks')
+                       ->orWhereIn('estado_bizlinks', ['L', 'E', 'P']);
+                })->where(function ($q2) {
+                    // No re-sincronizar si ya se revisó hace menos de 5 minutos.
+                    $q2->whereNull('fecha_sync_bizlinks')
+                       ->orWhere('fecha_sync_bizlinks', '<', now()->subMinutes(5));
+                });
+                // Red de seguridad: A/R de los últimos 3 días se re-verifican cada hora
+                // (un reenvío o un estado mal leído antes se corrige solo).
+                $q->orWhere(function ($q2) {
+                    $q2->whereIn('estado_bizlinks', ['A', 'R'])
+                       ->where('fecha_captura', '>=', now()->subDays(3))
+                       ->where(function ($q3) {
+                           $q3->whereNull('fecha_sync_bizlinks')
+                              ->orWhere('fecha_sync_bizlinks', '<', now()->subMinutes(60));
+                       });
+                });
             })
             ->get();
 
@@ -97,12 +108,15 @@ class MonitorearBizlinks extends Command
                 $ph     = implode(',', array_fill(0, count($series), '?'));
 
                 $responses = collect($conexion->select(
-                    "SELECT [serieNumero], bl_estadoRegistro, bl_mensaje, bl_mensajeSunat,
-                            bl_url_pdf, bl_url_cdr
+                    "SELECT [serieNumero], [tipoDocumento], bl_estadoRegistro, bl_estadoProceso,
+                            bl_mensaje, bl_mensajeSunat
                      FROM {$pfx}[SPE_EINVOICE_RESPONSE]
                      WHERE [serieNumero] IN ({$ph})",
                     $series
-                ))->keyBy('serieNumero');
+                ))->keyBy(function ($r) {
+                    // Boleta y NC pueden compartir serie-número: la clave incluye el tipo.
+                    return $r->serieNumero . '|' . $r->tipoDocumento;
+                });
 
                 $errorLogs = collect($conexion->select(
                     "SELECT SERIENUMERO, CODIGOERROR, DESCRIPCIONERROR
@@ -114,33 +128,30 @@ class MonitorearBizlinks extends Command
                 $now = now();
                 foreach ($lote as $reg) {
                     $serie    = $reg->serie_numero_bizlinks;
-                    $response = $responses->get($serie);
+                    $response = $responses->get($serie . '|' . $reg->tipo_documento_sunat);
                     $errorLog = $errorLogs->get($serie);
 
                     if ($response) {
-                        // Bizlinks para boletas en Resumen Diario deja bl_estadoRegistro='P' en
-                        // SPE_EINVOICE_RESPONSE aunque SUNAT ya las aceptó. La confirmación real
-                        // está en bl_mensajeSunat (codigo=0) o bl_mensaje (codigo=0).
-                        $tieneArchivo       = ! empty($response->bl_url_pdf) || ! empty($response->bl_url_cdr);
-                        $mensajeSunatJson   = json_decode($response->bl_mensajeSunat ?? '', true);
-                        $mensajeJson        = json_decode($response->bl_mensaje ?? '', true);
-                        $aceptadoPorSunat   = isset($mensajeSunatJson['codigo']) && $mensajeSunatJson['codigo'] === '0';
-                        $aceptadoPorMsg     = isset($mensajeJson['codigo'])      && $mensajeJson['codigo']      === '0';
-                        // SUNAT rechazó: codigo distinto de 0 en bl_mensajeSunat. Bizlinks genera
-                        // PDF/CDR también para los rechazados, así que los archivos NO prueban aceptación.
-                        $rechazadoPorSunat  = isset($mensajeSunatJson['codigo']) && $mensajeSunatJson['codigo'] !== '0';
-                        if ($rechazadoPorSunat) {
+                        // Estado real = respuesta de SUNAT, no la existencia del PDF:
+                        // Bizlinks genera PDF/CDR también para pendientes (PE_09) y rechazados (RC_05).
+                        //   SIGNED/AC_03 + bl_mensajeSunat codigo=0  → aceptado
+                        //   SIGNED/RC_05 + bl_mensajeSunat codigo<>0 → rechazado
+                        //   SIGNED/PE_09 sin mensaje SUNAT           → pendiente (se vuelve a consultar)
+                        $proceso           = (string) ($response->bl_estadoProceso ?? '');
+                        $mensajeSunatJson  = json_decode($response->bl_mensajeSunat ?? '', true);
+                        $codigoSunat       = isset($mensajeSunatJson['codigo']) ? (string) $mensajeSunatJson['codigo'] : null;
+                        if (strpos($proceso, 'RC_') !== false || ($codigoSunat !== null && $codigoSunat !== '0')) {
                             $estado = 'R';
-                        } elseif ($aceptadoPorSunat || $aceptadoPorMsg || $tieneArchivo) {
+                        } elseif (strpos($proceso, 'AC_') !== false || $codigoSunat === '0') {
                             $estado = 'A';
                         } else {
-                            $estado = $response->bl_estadoRegistro ?: 'L';
+                            $estado = 'P';
                         }
                         $mensaje = $response->bl_mensajeSunat ?: $response->bl_mensaje ?: null;
                         if ($errorLog && ! in_array($estado, ['A'])) {
                             $mensaje = $mensaje ?: "Error {$errorLog->CODIGOERROR}: {$errorLog->DESCRIPCIONERROR}";
                         }
-                        $codigo = null;
+                        $codigo = ($estado === 'R' && $codigoSunat !== null) ? $codigoSunat : null;
                     } elseif ($errorLog) {
                         $estado  = 'E';
                         $mensaje = "Error {$errorLog->CODIGOERROR}: {$errorLog->DESCRIPCIONERROR}";
