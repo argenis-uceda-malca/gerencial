@@ -46,18 +46,18 @@ class InsercionBizlinksService
 
         // Limpiar registros anteriores si existen (reintento tras error en Bizlinks).
         // Incluye tablas de respuesta/error para que el monitor no lea el rechazo anterior.
-        // Limpiar solo por serieNumero: usar las 3 columnas juntas puede
-        // no coincidir si la captura anterior almacenó valores distintos
-        // (ej. tipoDocumento diferente), dejando filas huérfanas que
-        // causan PK violation en el siguiente intento de inserción.
+        // Limpiar por serieNumero + tipoDocumento (no solo serieNumero): una boleta
+        // y una NC pueden compartir el mismo texto de serie-número (contadores
+        // independientes por tipo) y borrar solo por serieNumero pisaría a la otra.
+        // numeroDocumentoEmisor no se filtra (el RUC es el mismo en todo el motor).
         foreach ([
             "{$pfx}[SPE_EINVOICEDETAIL]",
             "{$pfx}[SPE_EINVOICEHEADER_ADD]",
             "{$pfx}[SPE_EINVOICEHEADER]",
         ] as $tabla) {
             $conexion->statement(
-                "DELETE FROM {$tabla} WHERE [serieNumero] = ?",
-                [$serie]
+                "DELETE FROM {$tabla} WHERE [serieNumero] = ? AND [tipoDocumento] = ?",
+                [$serie, $tipo]
             );
         }
 
@@ -69,8 +69,8 @@ class InsercionBizlinksService
         ] as $tabla) {
             try {
                 $conexion->statement(
-                    "DELETE FROM {$tabla} WHERE [serieNumero] = ?",
-                    [$serie]
+                    "DELETE FROM {$tabla} WHERE [serieNumero] = ? AND [tipoDocumento] = ?",
+                    [$serie, $tipo]
                 );
             } catch (\Throwable $e) {
                 // Ignorar si la tabla no existe o usa columna distinta
@@ -94,8 +94,8 @@ class InsercionBizlinksService
             if ($this->esDuplicadoPk($e)) {
                 // Header completo → captura anterior exitosa, solo falló el UPDATE de estado.
                 $headerExiste = $conexion->selectOne(
-                    "SELECT TOP 1 [serieNumero] FROM {$pfx}[SPE_EINVOICEHEADER] WHERE [serieNumero] = ?",
-                    [$serie]
+                    "SELECT TOP 1 [serieNumero] FROM {$pfx}[SPE_EINVOICEHEADER] WHERE [serieNumero] = ? AND [tipoDocumento] = ?",
+                    [$serie, $tipo]
                 );
                 if ($headerExiste) {
                     throw new DuplicadoEnBizlinksException("Documento {$serie} ya existe en Bizlinks (captura parcial previa).");
@@ -110,7 +110,7 @@ class InsercionBizlinksService
                     "{$pfx}[SPE_EINVOICEHEADER]",
                 ] as $tabla) {
                     try {
-                        $conexion->statement("DELETE FROM {$tabla} WHERE [serieNumero] = ?", [$serie]);
+                        $conexion->statement("DELETE FROM {$tabla} WHERE [serieNumero] = ? AND [tipoDocumento] = ?", [$serie, $tipo]);
                     } catch (\Throwable $ignored) {}
                 }
 
