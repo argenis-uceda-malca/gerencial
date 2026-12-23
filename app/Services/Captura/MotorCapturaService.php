@@ -185,6 +185,14 @@ class MotorCapturaService
 
     private function procesarVenta(FeTienda $tienda, ConnectionInterface $conexionSoluflex, string $pfxSoluflex, object $venta, array &$resumen): void
     {
+        // NC/ND: SUNAT rechaza (2119) si el documento modificado aún no está registrado.
+        // OMITIR  = el original es de una serie < 400 (no electrónica): nunca se envía.
+        // ESPERAR = el original aún no está aceptado en Bizlinks: se deja PENDIENTE y se reintenta.
+        $espera = $this->evaluarOriginalNcNd($conexionSoluflex, $pfxSoluflex, $venta);
+        if ($espera === 'OMITIR') {
+            return;
+        }
+
         // La reserva del registro ocurre ANTES de tocar Bizlinks. La
         // restriccion UNIQUE (codigo_tienda, idtransaccion_soluflex) es
         // la que garantiza que esta venta nunca se procese dos veces,
@@ -202,6 +210,10 @@ class MotorCapturaService
         );
 
         if (! in_array($registro->estado, ['PENDIENTE', 'ERROR_CAPTURA'], true)) {
+            return;
+        }
+
+        if ($espera === 'ESPERAR') {
             return;
         }
 
@@ -243,6 +255,52 @@ class MotorCapturaService
             $this->marcarErrorCaptura($registro, $e->getMessage());
             $resumen['errores']++;
         }
+    }
+
+    /**
+     * Para NC/ND decide si se puede enviar ya.
+     *
+     * @return string|null  null = no aplica o se puede enviar; 'OMITIR' o 'ESPERAR'
+     */
+    private function evaluarOriginalNcNd(ConnectionInterface $conexion, string $pfx, object $venta)
+    {
+        $doc = $conexion->selectOne(
+            "SELECT CODIGO_SUNAT FROM {$pfx}[DOCUMENTOS] WHERE CODIGO_DOCUMENTO = ?",
+            [$venta->CODIGO_DOCUMENTO]
+        );
+        if (! $doc || ! in_array($doc->CODIGO_SUNAT, ['07', '08'], true)) {
+            return null;
+        }
+
+        $idOrigen = (int) ($venta->IDTRANSACCION_ORIGEN ?? 0);
+        if ($idOrigen <= 0) {
+            return null; // sin original resoluble: se deja al flujo normal
+        }
+
+        $original = $conexion->selectOne("
+            SELECT c.NUMERO_SERIE, c.NUMERO_DOCUMENTO, d.CODIGO_SUNAT
+            FROM {$pfx}[CABECERA_DOCUMENTO] c
+            INNER JOIN {$pfx}[DOCUMENTOS] d ON d.CODIGO_DOCUMENTO = c.CODIGO_DOCUMENTO
+            WHERE c.IDTRANSACCION = ?
+        ", [$idOrigen]);
+        if (! $original) {
+            return null;
+        }
+
+        if ((int) $original->NUMERO_SERIE < 400) {
+            return 'OMITIR'; // series antiguas (B251, F001...): no se envían a SUNAT
+        }
+
+        $prefijo = ($original->CODIGO_SUNAT === '01') ? 'F' : 'B';
+        $serieOriginal = sprintf('%s%03d-%08d', $prefijo, (int) $original->NUMERO_SERIE, (int) $original->NUMERO_DOCUMENTO);
+
+        $aceptado = FeControlRegistro::where('serie_numero_bizlinks', $serieOriginal)
+            ->whereIn('tipo_documento_sunat', ['01', '03'])
+            ->where('estado', 'CAPTURADO')
+            ->where('estado_bizlinks', 'A')
+            ->exists();
+
+        return $aceptado ? null : 'ESPERAR';
     }
 
     private function insertarYConfirmar(FeTienda $tienda, FeControlRegistro $registro, array $documento): void

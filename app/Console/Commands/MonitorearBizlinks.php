@@ -126,7 +126,12 @@ class MonitorearBizlinks extends Command
                         $mensajeJson        = json_decode($response->bl_mensaje ?? '', true);
                         $aceptadoPorSunat   = isset($mensajeSunatJson['codigo']) && $mensajeSunatJson['codigo'] === '0';
                         $aceptadoPorMsg     = isset($mensajeJson['codigo'])      && $mensajeJson['codigo']      === '0';
-                        if ($aceptadoPorSunat || $aceptadoPorMsg || $tieneArchivo) {
+                        // SUNAT rechazó: codigo distinto de 0 en bl_mensajeSunat. Bizlinks genera
+                        // PDF/CDR también para los rechazados, así que los archivos NO prueban aceptación.
+                        $rechazadoPorSunat  = isset($mensajeSunatJson['codigo']) && $mensajeSunatJson['codigo'] !== '0';
+                        if ($rechazadoPorSunat) {
+                            $estado = 'R';
+                        } elseif ($aceptadoPorSunat || $aceptadoPorMsg || $tieneArchivo) {
                             $estado = 'A';
                         } else {
                             $estado = $response->bl_estadoRegistro ?: 'L';
