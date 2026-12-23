@@ -1519,13 +1519,14 @@ code.mn { font-size:.76rem;background:rgba(105,108,255,.07);padding:1px 5px;bord
     A: '<span class="badge" style="background:#4ADE80;color:#166534">✓ Aceptado</span>',
     P: '<span class="badge" style="background:#4ADE80;color:#166534">✓ Aceptado</span>',
     L: '<span class="badge bg-secondary">◷ Pendiente</span>',
+    X: '<span class="badge bg-dark">⊘ Anulado</span>',
   };
 
   function accionesHtml(r) {
     let b = '';
     if (r.estado === 'CAPTURADO' && r.serie_numero_bizlinks !== '—')
       b += `<button class="ac-btn ac-btn-cpe btn-ver-cpe" data-id="${r.id}" title="Ver CPE en Bizlinks"><i class="bx bx-file-blank"></i></button>`;
-    if (['ERROR_CAPTURA','CUARENTENA'].includes(r.estado) || (r.estado === 'CAPTURADO' && !['A','P'].includes(r.estado_bizlinks))) {
+    if (['ERROR_CAPTURA','CUARENTENA'].includes(r.estado) || (r.estado === 'CAPTURADO' && !['A','P','X'].includes(r.estado_bizlinks))) {
       const esBizlinksError = r.estado === 'CAPTURADO' && r.estado_bizlinks === 'E';
       b += `<button class="ac-btn ac-btn-retry btn-reset" data-id="${r.id}" data-bizlinks-error="${esBizlinksError}" title="Reintentar en Bizlinks"><i class="bx bx-refresh"></i></button>`;
     }
@@ -1570,7 +1571,7 @@ code.mn { font-size:.76rem;background:rgba(105,108,255,.07);padding:1px 5px;bord
       cellRenderer: p => badgeHtml[p.value] || `<span class="badge bg-secondary">${p.value}</span>` },
     { field:'estado_bizlinks', headerName:'Bizlinks', flex:0.9, minWidth:105, maxWidth:130,
       cellRenderer: p => bizlinksHtml(p.value, p.data),
-      filterValueGetter: p => ({ A:'Aceptado', P:'Aceptado', R:'Rechazado', E:'Error', L:'Pendiente' }[p.data.estado_bizlinks] || p.data.estado_bizlinks || '—') },
+      filterValueGetter: p => ({ A:'Aceptado', P:'Aceptado', R:'Rechazado', E:'Error', L:'Pendiente', X:'Anulado' }[p.data.estado_bizlinks] || p.data.estado_bizlinks || '—') },
     { field:'fecha_captura', headerName:'Capturado', flex:0.9, minWidth:115, maxWidth:140, sortable:true,
       cellRenderer: p => p.value==='—' ? '<span class="text-muted">—</span>' : p.value },
     { field:'acciones', headerName:'Acciones', width:152, maxWidth:165, suppressSizeToFit:true,
@@ -2159,7 +2160,7 @@ code.mn { font-size:.76rem;background:rgba(105,108,255,.07);padding:1px 5px;bord
   document.getElementById('btn-csv').addEventListener('click', function () {
     if (!gridApi) return;
 
-    var blBadgeText = { A:'Aceptado', P:'Aceptado', R:'Rechazado', E:'Error Bizlinks', L:'En proceso' };
+    var blBadgeText = { A:'Aceptado', P:'Aceptado', R:'Rechazado', E:'Error Bizlinks', L:'En proceso', X:'Anulado' };
     var tipoMapText = { '01':'Factura','03':'Boleta','07':'Nota Crédito','08':'Nota Débito' };
 
     var cols = [
