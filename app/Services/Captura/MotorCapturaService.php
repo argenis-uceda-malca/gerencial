@@ -158,6 +158,7 @@ class MotorCapturaService
             }
 
             $resumen = ['capturados' => 0, 'cuarentena' => 0, 'errores' => 0];
+            $espera  = $this->evaluarOriginalNcNd($conexionSoluflex, $pfxSoluflex, $venta);
             $this->procesarVenta($tienda, $conexionSoluflex, $pfxSoluflex, $venta, $resumen);
 
             FeLogSistema::log(
@@ -172,6 +173,12 @@ class MotorCapturaService
             }
             if ($resumen['cuarentena'] > 0) {
                 return ['ok' => false, 'mensaje' => 'El documento fue a cuarentena por errores de validación.', 'estado' => 'CUARENTENA'];
+            }
+            if ($espera === 'OMITIR') {
+                return ['ok' => false, 'mensaje' => 'NC omitida: su documento original es de una serie < 400 (otro sistema); no se envía a SUNAT.', 'estado' => 'RECHAZADO'];
+            }
+            if ($espera === 'ESPERAR') {
+                return ['ok' => false, 'mensaje' => 'NC en espera: su documento original aún no está aceptado por SUNAT. Se enviará cuando lo esté.', 'estado' => 'PENDIENTE'];
             }
             return ['ok' => false, 'mensaje' => 'Error al insertar en Bizlinks. Revisá la tabla de errores.', 'estado' => 'ERROR_CAPTURA'];
         } catch (Throwable $e) {
@@ -190,6 +197,7 @@ class MotorCapturaService
         // ESPERAR = el original aún no está aceptado en Bizlinks: se deja PENDIENTE y se reintenta.
         $espera = $this->evaluarOriginalNcNd($conexionSoluflex, $pfxSoluflex, $venta);
         if ($espera === 'OMITIR') {
+            $this->marcarNcOmitida($tienda, $venta);
             return;
         }
 
@@ -255,6 +263,29 @@ class MotorCapturaService
             $this->marcarErrorCaptura($registro, $e->getMessage());
             $resumen['errores']++;
         }
+    }
+
+    /**
+     * NC/ND cuyo original es de una serie < 400 (otro sistema): nunca se envía.
+     * Si ya existe un registro (p. ej. alguien lo reseteó a PENDIENTE), se deja
+     * de nuevo como rechazado para que no quede colgado como pendiente.
+     */
+    private function marcarNcOmitida(FeTienda $tienda, object $venta): void
+    {
+        $registro = FeControlRegistro::where('codigo_tienda', $tienda->codigo_tienda)
+            ->where('idtransaccion_soluflex', $venta->IDTRANSACCION)
+            ->first();
+        if (! $registro || ($registro->estado === 'CAPTURADO' && $registro->estado_bizlinks === 'R')) {
+            return;
+        }
+
+        $registro->update([
+            'estado'                => 'CAPTURADO',
+            'estado_bizlinks'       => 'R',
+            'codigo_error_bizlinks' => '2119',
+            'mensaje_bizlinks'      => 'NC omitida: su documento original es de una serie < 400 (otro sistema) y no se envía a SUNAT.',
+            'fecha_sync_bizlinks'   => now(),
+        ]);
     }
 
     /**
